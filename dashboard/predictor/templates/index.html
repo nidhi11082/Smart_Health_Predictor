@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Smart Health Emergency Predictor</title>
+
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background-color: #f7f8fc;
+      text-align: center;
+      margin: 0;
+      padding: 0;
+    }
+    h1 {
+      background-color: #0078D7;
+      color: white;
+      padding: 20px;
+      margin: 0;
+    }
+    #alert-box {
+      margin: 20px auto;
+      padding: 25px;
+      width: 60%;
+      border-radius: 10px;
+      font-size: 1.5rem;
+      background-color: #e7f5ff;
+      transition: background-color 0.5s;
+      box-shadow: 0 0 10px rgba(0,0,0,0.1);
+    }
+    #alert-box.emergency {
+      background-color: #ff4d4d;
+      color: white;
+      animation: blink 1s infinite alternate;
+    }
+    @keyframes blink { from {opacity: 1;} to {opacity: 0.7;} }
+
+    #chart-container {
+      width: 80%;
+      margin: 30px auto;
+      background: #fff;
+      border-radius: 10px;
+      box-shadow: 0 0 10px rgba(0,0,0,0.1);
+      padding: 20px;
+    }
+
+    table {
+      margin: 20px auto;
+      width: 70%;
+      border-collapse: collapse;
+      background: white;
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 0 10px rgba(0,0,0,0.1);
+    }
+    th, td {
+      border: 1px solid #ddd;
+      padding: 10px;
+    }
+    th {
+      background-color: #0078D7;
+      color: white;
+    }
+    tr.emergency-row {
+      background-color: #ffb3b3;
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+  <h1>🚨 Smart Health Emergency Dashboard</h1>
+
+  <div id="alert-box">Waiting for live data...</div>
+  <audio id="alert-sound" src="https://www.soundjay.com/buttons/sounds/beep-07a.mp3" preload="auto"></audio>
+
+  <!-- Chart container -->
+  <div id="chart-container">
+    <canvas id="activityChart" height="100"></canvas>
+  </div>
+
+  <h2>Recent Activity Log</h2>
+  <table id="history-table">
+    <thead>
+      <tr><th>Time</th><th>Prediction</th><th>Status</th></tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+
+  <script>
+    // ----- Chart setup -----
+    const ctx = document.getElementById('activityChart').getContext('2d');
+    const activityChart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: [{
+          label: 'Activity Index (for trend)',
+          data: [],
+          borderColor: '#0078D7',
+          backgroundColor: 'rgba(0,120,215,0.1)',
+          borderWidth: 2,
+          pointRadius: 4,
+          pointBackgroundColor: '#0078D7',
+          fill: true,
+          tension: 0.3
+        }]
+      },
+      options: {
+        scales: {
+          x: {
+            title: { display: true, text: 'Time' }
+          },
+          y: {
+            title: { display: true, text: 'Activity Level' },
+            min: 0,
+            max: 10,
+            ticks: { stepSize: 1 }
+          }
+        }
+      }
+    });
+
+    const alertBox = document.getElementById('alert-box');
+    const sound = document.getElementById('alert-sound');
+    const tbody = document.querySelector('#history-table tbody');
+
+    // Helper to convert activity label to numeric level for chart
+    function activityToIndex(label) {
+      const map = {
+        'WALKING': 3,
+        'STANDING': 1,
+        'SITTING': 2,
+        'LAYING': 0,
+        'FALL': 9,
+        'RUNNING': 6,
+        'JOGGING': 5
+      };
+      return map[label.toUpperCase()] ?? 4; // default mid value
+    }
+
+    async function fetchData() {
+      try {
+        const res = await fetch('/api/predict/');
+        const data = await res.json();
+
+        tbody.innerHTML = '';
+        if (data.history) {
+          data.history.forEach(row => {
+            const tr = document.createElement('tr');
+            if (row.emergency) tr.classList.add('emergency-row');
+            tr.innerHTML = `
+              <td>${row.timestamp}</td>
+              <td>${row.prediction}</td>
+              <td>${row.emergency ? '⚠️ EMERGENCY' : '✅ Normal'}</td>
+            `;
+            tbody.prepend(tr);
+          });
+
+          // update chart data
+          activityChart.data.labels = data.history.map(r => r.timestamp);
+          activityChart.data.datasets[0].data = data.history.map(r => activityToIndex(r.prediction));
+          activityChart.update();
+        }
+
+        // alert logic
+        if (data.prediction) {
+          alertBox.innerText = "Current Prediction: " + data.prediction;
+          const last = data.history ? data.history.slice(-1)[0] : null;
+          if (last && last.emergency) {
+            alertBox.classList.add('emergency');
+            sound.play();
+          } else {
+            alertBox.classList.remove('emergency');
+          }
+        }
+      } catch (err) {
+        console.error("Error fetching data:", err);
+      }
+    }
+
+    setInterval(fetchData, 2000); // update every 2 seconds
+  </script>
+</body>
+</html>
